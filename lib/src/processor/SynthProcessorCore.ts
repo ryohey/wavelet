@@ -1,4 +1,5 @@
 import { SampleParameter, SampleRange, SynthEvent } from "../SynthEvent"
+import { ControllerState } from "./ControllerState"
 import { logger } from "./logger"
 import { Sample, SampleTable } from "./SampleTable"
 import { SynthEventHandler } from "./SynthEventHandler"
@@ -6,28 +7,20 @@ import { SynthEventScheduler } from "./SynthEventScheduler"
 import { WavetableOscillator } from "./WavetableOscillator"
 
 interface ChannelState {
-  volume: number // 0 to 1
   bank: number
   instrument: number
-  pitchBend: number // in semitone
-  pitchBendSensitivity: number // in semitone
-  expression: number // 0 to 1
-  pan: number // -1 to 1
-  modulation: number
+  // MIDI controllers used as the sources of SoundFont modulators
+  // (volume, expression, pan, modulation, pitch bend, ...)
+  controllers: ControllerState
   oscillators: { [key: number]: WavetableOscillator[] }
   hold: boolean
 }
 
 const initialChannelState = (): ChannelState => ({
-  volume: 1,
   bank: 0,
   instrument: 0,
-  pitchBend: 0,
-  pitchBendSensitivity: 2,
+  controllers: new ControllerState(),
   oscillators: {},
-  expression: 1,
-  pan: 0,
-  modulation: 0,
   hold: false,
 })
 
@@ -92,24 +85,37 @@ export class SynthProcessorCore {
       return
     }
 
-    for (const sample of samples) {
-      const oscillator = new WavetableOscillator(sample, this.sampleRate)
+    // Exclusive classes of this note. Notes already sounding in the same
+    // classes are terminated, but the samples of this note itself are not.
+    const exclusiveClasses = new Set(
+      samples
+        .map((sample) => sample.exclusiveClass)
+        .filter((c): c is number => c !== undefined && c !== 0)
+    )
+    if (exclusiveClasses.size > 0) {
+      for (const key in state.oscillators) {
+        for (const osc of state.oscillators[key]) {
+          const exclusiveClass = osc.exclusiveClass
+          if (
+            exclusiveClass !== undefined &&
+            exclusiveClasses.has(exclusiveClass)
+          ) {
+            osc.forceStop()
+          }
+        }
+      }
+    }
 
-      const volume = velocity / 127
-      oscillator.noteOn(pitch, volume)
+    for (const sample of samples) {
+      const oscillator = new WavetableOscillator(
+        sample,
+        this.sampleRate,
+        state.controllers
+      )
+      oscillator.noteOn(pitch, velocity)
 
       if (state.oscillators[pitch] === undefined) {
         state.oscillators[pitch] = []
-      }
-
-      if (sample.exclusiveClass !== undefined) {
-        for (const key in state.oscillators) {
-          for (const osc of state.oscillators[key]) {
-            if (osc.exclusiveClass === sample.exclusiveClass) {
-              osc.forceStop()
-            }
-          }
-        }
       }
 
       state.oscillators[pitch].push(oscillator)
@@ -134,9 +140,10 @@ export class SynthProcessorCore {
     }
   }
 
+  // value: 0 to 16383 (8192 is center)
   pitchBend(channel: number, value: number) {
     const state = this.getChannelState(channel)
-    state.pitchBend = (value / 0x2000 - 1) * state.pitchBendSensitivity
+    state.controllers.setPitchWheel(value)
   }
 
   programChange(channel: number, value: number) {
@@ -146,17 +153,31 @@ export class SynthProcessorCore {
 
   setPitchBendSensitivity(channel: number, value: number) {
     const state = this.getChannelState(channel)
-    state.pitchBendSensitivity = value
+    state.controllers.setPitchWheelSensitivity(value)
   }
 
   setMainVolume(channel: number, value: number) {
-    const state = this.getChannelState(channel)
-    state.volume = value / 127
+    this.controlChange(channel, 7, value)
   }
 
   expression(channel: number, value: number) {
+    this.controlChange(channel, 11, value)
+  }
+
+  // Stores the controller value which is used as a modulator source
+  controlChange(channel: number, controller: number, value: number) {
     const state = this.getChannelState(channel)
-    state.expression = value / 127
+    state.controllers.setCC(controller, value)
+  }
+
+  channelPressure(channel: number, value: number) {
+    const state = this.getChannelState(channel)
+    state.controllers.setChannelPressure(value)
+  }
+
+  polyPressure(channel: number, pitch: number, value: number) {
+    const state = this.getChannelState(channel)
+    state.controllers.setPolyPressure(pitch, value)
   }
 
   allSoundsOff(channel: number) {
@@ -199,8 +220,7 @@ export class SynthProcessorCore {
   }
 
   setPan(channel: number, value: number) {
-    const state = this.getChannelState(channel)
-    state.pan = (value / 127 - 0.5) * 2
+    this.controlChange(channel, 10, value)
   }
 
   bankSelect(channel: number, value: number) {
@@ -209,8 +229,7 @@ export class SynthProcessorCore {
   }
 
   modulation(channel: number, value: number) {
-    const state = this.getChannelState(channel)
-    state.modulation = value / 127
+    this.controlChange(channel, 1, value)
   }
 
   resetChannel(channel: number) {
@@ -235,10 +254,6 @@ export class SynthProcessorCore {
 
       for (let key in state.oscillators) {
         state.oscillators[key] = state.oscillators[key].filter((oscillator) => {
-          oscillator.speed = Math.pow(2, state.pitchBend / 12)
-          oscillator.volume = state.volume * state.expression
-          oscillator.pan = state.pan
-          oscillator.modulation = state.modulation
           oscillator.process([outputs[0], outputs[1]])
 
           if (!oscillator.isPlaying) {

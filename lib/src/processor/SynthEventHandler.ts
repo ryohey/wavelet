@@ -48,7 +48,16 @@ export class SynthEventHandler {
           case "programChange":
             this.processor.programChange(e.channel, e.value)
             break
+          case "channelAftertouch":
+            this.processor.channelPressure(e.channel, e.amount)
+            break
+          case "noteAftertouch":
+            this.processor.polyPressure(e.channel, e.noteNumber, e.amount)
+            break
           case "controller": {
+            // Every controller value can be a source of SoundFont modulators
+            // (e.g. CC7 volume, CC10 pan, CC11 expression, CC1 modulation).
+            this.processor.controlChange(e.channel, e.controllerType, e.value)
             switch (e.controllerType) {
               case MIDIControlEvents.NONREG_PARM_NUM_MSB:
               case MIDIControlEvents.NONREG_PARM_NUM_LSB: // NRPN LSB
@@ -102,12 +111,6 @@ export class SynthEventHandler {
                 // TODO: Send other RPN events
                 break
               }
-              case MIDIControlEvents.MSB_MAIN_VOLUME:
-                this.processor.setMainVolume(e.channel, e.value)
-                break
-              case MIDIControlEvents.MSB_EXPRESSION:
-                this.processor.expression(e.channel, e.value)
-                break
               case MIDIControlEvents.ALL_SOUNDS_OFF:
                 this.processor.allSoundsOff(e.channel)
                 break
@@ -116,12 +119,6 @@ export class SynthEventHandler {
                 break
               case MIDIControlEvents.SUSTAIN:
                 this.processor.hold(e.channel, e.value)
-                break
-              case MIDIControlEvents.MSB_PAN:
-                this.processor.setPan(e.channel, e.value)
-                break
-              case MIDIControlEvents.MSB_MODWHEEL:
-                this.processor.modulation(e.channel, e.value)
                 break
               case MIDIControlEvents.MSB_BANK:
                 this.bankSelectMSB[e.channel] = e.value
