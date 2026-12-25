@@ -1,9 +1,4 @@
-import {
-  defaultInstrumentZone,
-  GeneratorParams,
-  getPresetGenerators,
-  parse,
-} from "@ryohey/sf2parser"
+import { parse } from "@ryohey/sf2parser"
 import { AmplitudeEnvelopeParameter } from "../processor/AmplitudeEnvelope"
 import {
   LoadSampleEvent,
@@ -12,8 +7,15 @@ import {
   SampleParameterEvent,
   SampleRange,
 } from "../SynthEvent"
-import { getInstrumentZones } from "./getInstrumentZones"
-import { getPresetZones } from "./getPresetZones"
+import {
+  clampGenerator,
+  DefaultGeneratorValues,
+  GeneratorValues,
+  InstrumentOnlyGenerators,
+  NonAdditiveGenerators,
+} from "./generator"
+import { combineModulators } from "./modulator"
+import { getInstrumentZoneList, getPresetZoneList, KeyRange } from "./zones"
 
 export interface BufferCreator {
   createBuffer(
@@ -21,6 +23,49 @@ export interface BufferCreator {
     length: number,
     sampleRate: number
   ): AudioBuffer
+}
+
+const FullRange: KeyRange = { lo: 0, hi: 127 }
+
+const intersectRange = (a: KeyRange, b: KeyRange): KeyRange | null => {
+  const lo = Math.max(a.lo, b.lo)
+  const hi = Math.min(a.hi, b.hi)
+  return lo <= hi ? { lo, hi } : null
+}
+
+const removeInstrumentOnlyGenerators = (gens: GeneratorValues) => {
+  const result: GeneratorValues = {}
+  for (const key in gens) {
+    const name = key as keyof GeneratorValues
+    if (!InstrumentOnlyGenerators.has(name)) {
+      result[name] = gens[name]
+    }
+  }
+  return result
+}
+
+// Combines the generator values of the instrument level and the preset level (section 9.4).
+// Instrument values are absolute (defaults are applied first), preset values are
+// added to them, except generators which are only valid in instruments.
+export const combineGenerators = (
+  instrument: GeneratorValues,
+  preset: GeneratorValues
+): Required<GeneratorValues> => {
+  const result = { ...DefaultGeneratorValues }
+  for (const key in result) {
+    const name = key as keyof GeneratorValues
+    let value = instrument[name] ?? DefaultGeneratorValues[name]
+    const presetValue = preset[name]
+    if (
+      presetValue !== undefined &&
+      !InstrumentOnlyGenerators.has(name) &&
+      !NonAdditiveGenerators.has(name)
+    ) {
+      value += presetValue
+    }
+    result[name] = clampGenerator(name, value)
+  }
+  return result
 }
 
 const parseSamplesFromSoundFont = (data: Uint8Array) => {
@@ -46,57 +91,88 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
 
   for (let i = 0; i < parsed.presetHeaders.length; i++) {
     const presetHeader = parsed.presetHeaders[i]
-    const presetGenerators = getPresetGenerators(parsed, i)
-
-    const presetZones = getPresetZones(presetGenerators)
+    const presetZones = getPresetZoneList(parsed, i)
+    const presetGlobal = presetZones.globalZone
 
     for (const presetZone of presetZones.zones) {
-      const presetGen = {
-        ...removeUndefined(presetZones.globalZone ?? {}),
-        ...removeUndefined(presetZone),
-      }
+      const presetGen = removeInstrumentOnlyGenerators({
+        ...presetGlobal?.generators,
+        ...presetZone.generators,
+      })
+      const presetKeyRange =
+        presetZone.keyRange ?? presetGlobal?.keyRange ?? FullRange
+      const presetVelRange =
+        presetZone.velRange ?? presetGlobal?.velRange ?? FullRange
 
-      const instrumentID = presetZone.instrument
-      const instrumentZones = getInstrumentZones(parsed, instrumentID)
+      const instrumentID = presetZone.generators.instrument!
+      if (parsed.instruments[instrumentID] === undefined) {
+        continue
+      }
+      const instrumentZones = getInstrumentZoneList(parsed, instrumentID)
+      const instrumentGlobal = instrumentZones.globalZone
 
       for (const zone of instrumentZones.zones) {
-        const sampleID = zone.sampleID!
+        const sampleID = zone.generators.sampleID!
         const sampleHeader = parsed.sampleHeaders[sampleID]
-
-        const { velRange: defaultVelRange, ...generatorDefault } =
-          defaultInstrumentZone
-
-        const gen = {
-          ...generatorDefault,
-          ...removeUndefined(instrumentZones.globalZone ?? {}),
-          ...removeUndefined(zone),
+        if (
+          sampleHeader === undefined ||
+          parsed.samples[sampleID] === undefined
+        ) {
+          continue
         }
 
-        // inherit preset's velRange
-        gen.velRange = gen.velRange ?? presetGen.velRange ?? defaultVelRange
-
-        // add presetGenerator value
-        for (const key of Object.keys(gen) as (keyof GeneratorParams)[]) {
-          if (
-            key in presetGen &&
-            typeof gen[key] === "number" &&
-            typeof presetGen[key] === "number"
-          ) {
-            gen[key] += presetGen[key]
-          }
+        // The key and velocity ranges of both levels must match (section 9.4)
+        const keyRange = intersectRange(
+          presetKeyRange,
+          zone.keyRange ?? instrumentGlobal?.keyRange ?? FullRange
+        )
+        const velRange = intersectRange(
+          presetVelRange,
+          zone.velRange ?? instrumentGlobal?.velRange ?? FullRange
+        )
+        if (keyRange === null || velRange === null) {
+          continue
         }
+
+        const gen = combineGenerators(
+          { ...instrumentGlobal?.generators, ...zone.generators },
+          presetGen
+        )
+
+        const modulators = combineModulators({
+          instrumentGlobal: instrumentGlobal?.modulators,
+          instrumentLocal: zone.modulators,
+          presetGlobal: presetGlobal?.modulators,
+          presetLocal: presetZone.modulators,
+        })
+
+        // An original pitch of 255 means an unpitched sound; 60 is used then.
+        const originalPitch =
+          sampleHeader.originalPitch <= 127 ? sampleHeader.originalPitch : 60
+        const rootKey =
+          gen.overridingRootKey >= 0 ? gen.overridingRootKey : originalPitch
 
         const tune = gen.coarseTune + gen.fineTune / 100
 
-        const basePitch =
-          tune +
-          sampleHeader.pitchCorrection / 100 -
-          (gen.overridingRootKey ?? sampleHeader.originalPitch)
+        const basePitch = tune + sampleHeader.pitchCorrection / 100 - rootKey
 
-        const sampleStart =
-          gen.startAddrsCoarseOffset * 32768 + gen.startAddrsOffset
+        const audioData = addSampleIfNeeded(sampleID)
 
-        const sampleEnd = gen.endAddrsCoarseOffset * 32768 + gen.endAddrsOffset
+        const sampleStart = Math.min(
+          audioData.length,
+          Math.max(0, gen.startAddrsCoarseOffset * 32768 + gen.startAddrsOffset)
+        )
+
+        // endAddrsOffset is relative to the end of the sample
+        const sampleEnd = Math.min(
+          audioData.length,
+          Math.max(
+            sampleStart,
+            audioData.length +
+              gen.endAddrsCoarseOffset * 32768 +
+              gen.endAddrsOffset
+          )
+        )
 
         const loopStart =
           sampleHeader.loopStart +
@@ -107,8 +183,6 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
           sampleHeader.loopEnd +
           gen.endloopAddrsCoarseOffset * 32768 +
           gen.endloopAddrsOffset
-
-        const audioData = addSampleIfNeeded(sampleID)
 
         const amplitudeEnvelope: AmplitudeEnvelopeParameter = {
           attackTime: timeCentToSec(gen.attackVolEnv),
@@ -150,21 +224,25 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
           pitch: -basePitch,
           name: sampleHeader.sampleName,
           sampleStart,
-          sampleEnd: sampleEnd === 0 ? audioData.length : sampleEnd,
+          sampleEnd,
           loop,
           sampleRate: sampleHeader.sampleRate,
           amplitudeEnvelope,
           scaleTuning: gen.scaleTuning / 100,
-          pan: (gen.pan ?? 0) / 500,
-          exclusiveClass: gen.exclusiveClass,
+          pan: gen.pan / 500,
+          exclusiveClass:
+            gen.exclusiveClass !== 0 ? gen.exclusiveClass : undefined,
           volume: centibelToLinear(-gen.initialAttenuation),
+          rootKey,
+          generators: gen,
+          modulators,
         }
 
         const range: SampleRange = {
           instrument: presetHeader.preset,
           bank: presetHeader.bank,
-          keyRange: [gen.keyRange.lo, gen.keyRange.hi],
-          velRange: [gen.velRange.lo, gen.velRange.hi],
+          keyRange: [keyRange.lo, keyRange.hi],
+          velRange: [velRange.lo, velRange.hi],
         }
 
         result.push({ parameter, range })
@@ -226,14 +304,4 @@ function timeCentToSec(value: number) {
 
 function centibelToLinear(value: number) {
   return Math.pow(10, value / 200)
-}
-
-function removeUndefined<T>(obj: T) {
-  const result: Partial<T> = {}
-  for (let key in obj) {
-    if (obj[key] !== undefined) {
-      result[key] = obj[key]
-    }
-  }
-  return result
 }

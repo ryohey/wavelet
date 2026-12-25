@@ -1,5 +1,7 @@
 import { AnyChannelEvent } from "midifile-ts"
 import { AmplitudeEnvelopeParameter } from "./processor/AmplitudeEnvelope"
+import { GeneratorValues } from "./soundfont/generator"
+import { Modulator } from "./soundfont/modulator"
 import { DistributiveOmit } from "./types"
 
 export type SampleLoop =
@@ -28,6 +30,17 @@ export interface SampleParameter {
   pan: number
   exclusiveClass?: number | undefined
   volume: number // 0 to 1
+  // The MIDI key number at which the sample is played at its original pitch
+  // (overridingRootKey or the original pitch of the sample).
+  // When given, scaleTuning is applied only to the key distance from this key.
+  rootKey?: number
+  // SoundFont generator values in their native units, after the instrument and
+  // preset levels are combined. When given, they are used for the filter, the
+  // modulation envelope, the LFOs, the volume envelope, attenuation and pan.
+  // When omitted, those values are derived from the fields above.
+  generators?: GeneratorValues
+  // Modulators of the sample. The SoundFont default modulators are used when omitted.
+  modulators?: Modulator[]
 }
 
 export interface SampleRange {
