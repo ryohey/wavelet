@@ -1,4 +1,5 @@
 import {
+  AttenuationGeneratorScale,
   DefaultGeneratorValues,
   GeneratorCount,
   generatorIndex as G,
@@ -55,6 +56,7 @@ const createBaseGenerators = (sample: Sample): Float64Array => {
 
   if (sample.generators !== undefined) {
     assign(sample.generators)
+    values[G.initialAttenuation] *= AttenuationGeneratorScale
     return values
   }
 

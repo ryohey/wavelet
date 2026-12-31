@@ -1,3 +1,4 @@
+import { concave, convex } from "../helper/math"
 import { GeneratorCount } from "../soundfont/generator"
 import {
   Modulator,
@@ -21,24 +22,15 @@ const isInvalidCCSource = (index: number) =>
   (index >= 98 && index <= 101) ||
   index >= 120
 
-// Log of the curve range: 96 dB expressed as a 0..1 value of 20 * log10 / 96
-const curveScale = 40 / 96
-
 // x is 0 to 1
 const applyCurve = (curve: number, x: number): number => {
   switch (curve) {
     case ModulatorCurve.linear:
       return x
     case ModulatorCurve.concave:
-      if (x >= 1) {
-        return 1
-      }
-      return Math.min(1, Math.max(0, -curveScale * Math.log10(1 - x)))
+      return concave(x)
     case ModulatorCurve.convex:
-      if (x <= 0) {
-        return 0
-      }
-      return Math.min(1, Math.max(0, 1 + curveScale * Math.log10(x)))
+      return convex(x)
     case ModulatorCurve.switch:
       return x >= 0.5 ? 1 : 0
     default:

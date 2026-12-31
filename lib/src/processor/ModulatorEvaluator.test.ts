@@ -100,8 +100,8 @@ describe("default modulators", () => {
       -40 * Math.log10(64 / 127),
       0
     )
-    // velocity to filter cutoff: -2400 cents at velocity 0
-    expect(output[G.initialFilterFc]).toBeCloseTo((-2400 * 63) / 127)
+    // the velocity does not change the filter cutoff
+    expect(output[G.initialFilterFc]).toBe(0)
   })
 
   it("follows volume, pan, modulation and pitch bend controllers", () => {

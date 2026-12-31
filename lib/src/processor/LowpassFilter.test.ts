@@ -40,10 +40,32 @@ describe("LowpassFilter", () => {
     expect(20 * Math.log10(gain4k / gain8k)).toBeGreaterThan(10)
   })
 
-  it("has a resonance peak of the given height at the cutoff", () => {
+  it("has no peak without resonance", () => {
+    const filter = new LowpassFilter(sampleRate)
+    filter.setParameters(1000, 0)
+    expect(20 * Math.log10(measureGain(filter, 1000))).toBeCloseTo(-3, 0)
+    for (const frequency of [250, 500, 700]) {
+      filter.reset()
+      filter.setParameters(1000, 0)
+      expect(measureGain(filter, frequency)).toBeLessThanOrEqual(1.001)
+    }
+  })
+
+  it("lowers the gain by half of the resonance", () => {
     const filter = new LowpassFilter(sampleRate)
     filter.setParameters(1000, 12)
-    expect(20 * Math.log10(measureGain(filter, 1000))).toBeCloseTo(12, 0)
+    expect(20 * Math.log10(measureGain(filter, 20))).toBeCloseTo(-6, 0)
+    filter.reset()
+    filter.setParameters(1000, 12)
+    // 12 dB above the response without resonance (-3 dB), lowered by 6 dB
+    expect(20 * Math.log10(measureGain(filter, 1000))).toBeCloseTo(3, 0)
+  })
+
+  it("is not bypassed with resonance", () => {
+    const filter = new LowpassFilter(sampleRate)
+    filter.setParameters(20000, 12)
+    expect(filter.isBypassed).toBe(false)
+    expect(20 * Math.log10(measureGain(filter, 20))).toBeCloseTo(-6, 0)
   })
 
   it("starts filtering without a jump from the bypassed state", () => {

@@ -8,6 +8,8 @@ export type Sample = SampleParameter & {
   buffer: Float32Array
 }
 
+const RHYTHM_BANK = 128
+
 export class SampleTable {
   private samples: {
     [sampleID: number]: Float32Array
@@ -42,19 +44,38 @@ export class SampleTable {
     }
   }
 
+  // Returns the parameters of the preset, or of a substitute if the SoundFont
+  // does not have it.
+  private getInstrument(bank: number, instrument: number) {
+    const exact = this.sampleParameters[bank]?.[instrument]
+    if (exact !== undefined) {
+      return exact
+    }
+    if (bank === RHYTHM_BANK) {
+      // the standard drum kit
+      return this.sampleParameters[RHYTHM_BANK]?.[0]
+    }
+    // The same program of the melodic bank with the lowest number (bank 0 first).
+    // Integer keys are enumerated in ascending order.
+    for (const key in this.sampleParameters) {
+      if (Number(key) !== RHYTHM_BANK) {
+        const substitute = this.sampleParameters[key][instrument]
+        if (substitute !== undefined) {
+          return substitute
+        }
+      }
+    }
+    return undefined
+  }
+
   getSamples(
     bank: number,
     instrument: number,
     pitch: number,
     velocity: number
   ): Sample[] {
-    const instrumentParameters =
-      this.sampleParameters[bank]?.[instrument] ??
-      this.sampleParameters[0]?.[instrument] ?? // fallback to bank 0
-      null
-
     const parameters =
-      instrumentParameters?.[pitch]?.filter(
+      this.getInstrument(bank, instrument)?.[pitch]?.filter(
         (s) => velocity >= s.velRange[0] && velocity <= s.velRange[1]
       ) ?? []
 

@@ -4,6 +4,8 @@
 // Phase durations are given in seconds and may change while the note is playing
 // because they can be the destinations of modulators.
 
+import { convex } from "../helper/math"
+
 export enum EnvelopePhase {
   delay,
   attack,
@@ -213,7 +215,8 @@ export class VolumeEnvelope extends Envelope<VolumeEnvelopeParameter> {
   }
 }
 
-// The modulation envelope. Its output is 0 to 1 and every phase changes linearly.
+// The modulation envelope. Its output is 0 to 1. The attack phase is convex, so that
+// it is linear in Hz when applied to the pitch or the cutoff. Other phases are linear.
 export class ModulationEnvelope extends Envelope<ModulationEnvelopeParameter> {
   private level = 0
 
@@ -244,7 +247,7 @@ export class ModulationEnvelope extends Envelope<ModulationEnvelopeParameter> {
           this.enter(EnvelopePhase.hold)
           return Math.max(0, left)
         }
-        this.level = (this.phaseTime + duration) / p.attackTime
+        this.level = convex((this.phaseTime + duration) / p.attackTime)
         return duration
       }
       case EnvelopePhase.hold: {

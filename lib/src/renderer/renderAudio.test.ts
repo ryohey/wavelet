@@ -207,6 +207,15 @@ describe("renderAudio", () => {
     expect(data.subarray(data.length - 128).every((v) => v === 0)).toBe(true)
   })
 
+  it("applies 40% of the initialAttenuation generator", async () => {
+    const reference = createSamples(sine441, [])
+    const attenuated = createSamples(sine441, [["initialAttenuation", 250]])
+    const events = [noteOn(0, 60), noteOff(1, 60)]
+    const a = rms(await render(reference, events), 0.1, 0.9)
+    const b = rms(await render(attenuated, events), 0.1, 0.9)
+    expect(decibel(b / a)).toBeCloseTo(-10, 1)
+  })
+
   it("applies the lowpass filter", async () => {
     const events = [noteOn(0, 60), noteOff(0.5, 60)]
     const open = await render(createSamples(sine11k, []), events)

@@ -207,6 +207,12 @@ export const GeneratorLimits: Partial<
   scaleTuning: [0, 1200],
 }
 
+// The E-mu sound cards SoundFont was designed for apply only 40% of
+// initialAttenuation in generators (0.04 dB per unit, not the 0.1 dB of the spec).
+// SoundFonts are balanced for that by ear, and other synthesizers follow it too.
+// The outputs of modulators to initialAttenuation are true centibels.
+export const AttenuationGeneratorScale = 0.4
+
 export const clampGenerator = (name: GeneratorName, value: number) => {
   const limit = GeneratorLimits[name]
   if (limit === undefined) {
