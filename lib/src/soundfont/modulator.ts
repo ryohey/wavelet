@@ -72,17 +72,10 @@ export const DefaultModulators: readonly Modulator[] = [
     amountSource: 0,
     transform: 0,
   },
-  // 8.4.2 MIDI Note-On Velocity to Filter Cutoff
-  {
-    source: modulatorSource({
-      index: ModulatorSourceIndex.noteOnVelocity,
-      negative: true,
-    }),
-    destination: generatorIndex.initialFilterFc,
-    amount: -2400,
-    amountSource: 0,
-    transform: 0,
-  },
+  // 8.4.2 MIDI Note-On Velocity to Filter Cutoff is left out on purpose.
+  // Its definition differs between the versions of the spec (2.01 has a secondary
+  // source), so SoundFonts that turn off the 2.01 one would still be darkened by
+  // the 2.04 one. Other SoundFont synthesizers do not apply it either.
   // 8.4.3 MIDI Channel Pressure to Vibrato LFO Pitch Depth
   {
     source: modulatorSource({ index: ModulatorSourceIndex.channelPressure }),

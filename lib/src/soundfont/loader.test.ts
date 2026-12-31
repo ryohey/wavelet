@@ -68,6 +68,8 @@ describe("getSampleEventsFromSoundFont", () => {
     expect(gens.attackModEnv).toBe(-1200)
     expect(gens.modEnvToFilterFc).toBe(2400)
     expect(gens.initialAttenuation).toBe(80)
+    // 0.04 dB per unit
+    expect(20 * Math.log10(parameter.volume)).toBeCloseTo(-3.2)
     expect(gens.sampleModes).toBe(0)
     expect(parameter.loop.type).toBe("no_loop")
     expect(parameter.rootKey).toBe(60)
@@ -234,6 +236,48 @@ describe("getSampleEventsFromSoundFont", () => {
       type: "loop_continuous",
       start: 105,
       end: 900,
+    })
+  })
+
+  it("scales the sample offsets of upsampled samples", () => {
+    const sf2 = createSoundFont({
+      presets: [
+        {
+          name: "preset",
+          preset: 0,
+          bank: 0,
+          zones: [{ generators: [["instrument", 0]] }],
+        },
+      ],
+      instruments: [
+        {
+          name: "inst",
+          zones: [
+            {
+              generators: [
+                ["startAddrsOffset", 10],
+                ["endAddrsOffset", -20],
+                ["startloopAddrsOffset", 5],
+                ["endloopAddrsOffset", -5],
+                ["sampleModes", 1],
+                ["sampleID", 0],
+              ],
+            },
+          ],
+        },
+      ],
+      // the parser upsamples this to 24000 Hz
+      samples: [{ ...sample, sampleRate: 6000 }],
+    })
+
+    const [{ parameter }] = getParameters(sf2)
+    expect(parameter.sampleRate).toBe(24000)
+    expect(parameter.sampleStart).toBe(40)
+    expect(parameter.sampleEnd).toBe(3920)
+    expect(parameter.loop).toEqual({
+      type: "loop_continuous",
+      start: 420,
+      end: 3580,
     })
   })
 })

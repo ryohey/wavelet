@@ -22,4 +22,10 @@ Playback follows the synthesis model of the SoundFont 2.04 specification.
 - Modulators, including the default modulators (velocity, volume, expression, pan, modulation wheel, channel pressure, pitch wheel)
 - Exclusive class, `keynum` and `velocity` generators, sample modes and address offsets
 
-Not supported yet: reverb and chorus effects (`reverbEffectsSend`, `chorusEffectsSend`), linked modulators, and 24-bit samples.
+Some values follow what SoundFonts are made for (E-mu sound cards) and what FluidSynth and SpessaSynth do, rather than the text of the specification:
+
+- `initialAttenuation` generators are applied at 40% (0.04 dB per unit)
+- The default modulator from velocity to filter cutoff is not applied
+- A preset missing in the requested bank is substituted by the same program of another bank (bank 0 first), and a missing drum kit by the standard kit
+
+Not supported yet: modulators to sample address offsets, reverb and chorus effects (`reverbEffectsSend`, `chorusEffectsSend`), linked modulators, and 24-bit samples.

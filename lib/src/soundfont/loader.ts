@@ -8,6 +8,7 @@ import {
   SampleRange,
 } from "../SynthEvent"
 import {
+  AttenuationGeneratorScale,
   clampGenerator,
   DefaultGeneratorValues,
   GeneratorValues,
@@ -158,9 +159,20 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
 
         const audioData = addSampleIfNeeded(sampleID)
 
+        // The parser upsamples low sample rates, and has scaled the loop points of
+        // the header. The offsets of the generators need the same scale.
+        const originalLength = sampleHeader.end - sampleHeader.start
+        const addressScale =
+          originalLength > 0 ? audioData.length / originalLength : 1
+        const addressOffset = (coarse: number, fine: number) =>
+          (coarse * 32768 + fine) * addressScale
+
         const sampleStart = Math.min(
           audioData.length,
-          Math.max(0, gen.startAddrsCoarseOffset * 32768 + gen.startAddrsOffset)
+          Math.max(
+            0,
+            addressOffset(gen.startAddrsCoarseOffset, gen.startAddrsOffset)
+          )
         )
 
         // endAddrsOffset is relative to the end of the sample
@@ -169,20 +181,20 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
           Math.max(
             sampleStart,
             audioData.length +
-              gen.endAddrsCoarseOffset * 32768 +
-              gen.endAddrsOffset
+              addressOffset(gen.endAddrsCoarseOffset, gen.endAddrsOffset)
           )
         )
 
         const loopStart =
           sampleHeader.loopStart +
-          gen.startloopAddrsCoarseOffset * 32768 +
-          gen.startloopAddrsOffset
+          addressOffset(
+            gen.startloopAddrsCoarseOffset,
+            gen.startloopAddrsOffset
+          )
 
         const loopEnd =
           sampleHeader.loopEnd +
-          gen.endloopAddrsCoarseOffset * 32768 +
-          gen.endloopAddrsOffset
+          addressOffset(gen.endloopAddrsCoarseOffset, gen.endloopAddrsOffset)
 
         const amplitudeEnvelope: AmplitudeEnvelopeParameter = {
           attackTime: timeCentToSec(gen.attackVolEnv),
@@ -232,7 +244,9 @@ const parseSamplesFromSoundFont = (data: Uint8Array) => {
           pan: gen.pan / 500,
           exclusiveClass:
             gen.exclusiveClass !== 0 ? gen.exclusiveClass : undefined,
-          volume: centibelToLinear(-gen.initialAttenuation),
+          volume: centibelToLinear(
+            -gen.initialAttenuation * AttenuationGeneratorScale
+          ),
           rootKey,
           generators: gen,
           modulators,

@@ -92,10 +92,13 @@ describe("ModulationEnvelope", () => {
     releaseTime: 1,
   }
 
-  it("changes linearly", () => {
+  it("rises with the convex curve and falls linearly", () => {
     const env = new ModulationEnvelope()
     env.noteOn()
-    expect(run(env, parameter, 0.1)).toBeCloseTo(0.5)
+    // 6 dB of the 96 dB range (as 40 * log10) below the peak at the half of the attack
+    expect(run(env, parameter, 0.1)).toBeCloseTo(
+      1 + (40 / 96) * Math.log10(0.5)
+    )
     expect(run(env, parameter, 0.1)).toBeCloseTo(1)
     expect(run(env, parameter, 0.2)).toBeCloseTo(0.8)
     expect(run(env, parameter, 0.5)).toBeCloseTo(0.6)
