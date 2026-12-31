@@ -11,6 +11,11 @@
     "test": "jest --roots ./src"
   },
   "author": "ryohey",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ryohey/wavelet.git",
+    "directory": "lib"
+  },
   "license": "MIT",
   "dependencies": {
     "@ryohey/sf2parser": "^1.2.1",
